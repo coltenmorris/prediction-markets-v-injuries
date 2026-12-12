@@ -4,6 +4,7 @@ Reads the CSVs in data/ and writes site/index.html with interactive Plotly chart
 Run:  python build_site.py   then open site/index.html
 """
 from pathlib import Path
+import json, shutil
 import html
 import numpy as np
 import pandas as pd
@@ -28,6 +29,9 @@ games = pd.read_csv(find("games.csv"))
 nfl = pd.read_csv(find("nfl_star_out.csv"))
 col = pd.read_csv(find("college_star_out.csv"))
 mia = pd.read_csv(find("miami_nd_path.csv"))
+cal = pd.read_csv(find("calibration_summary.csv"))
+refresh = json.load(open(find("refresh.json")))
+FIG_DIR = ROOT / "figures"
 
 
 # ---------------------------------------------------------------- statistics
@@ -308,6 +312,64 @@ star_tot["back_roi"] = ((_sx.won - _a - _f).sum() / (_a + _f).sum())
 f_star = dot_ci(star, "edge", "lo", "hi", 0, lambda v: f"{v:+.1f}", "Win rate minus price at start (points)",
                 label=lambda r: f"{r.sport} ({r.n:,})")
 
+# calibration by market lifetime: favorites' overpricing per decile, one sport at a time
+CAL_GROUPS = [("NCAAM", "NCAAM"), ("MLB", "MLB"), ("NCAAF", "NCAAF"), ("NBA", "NBA"), ("NHL", "NHL"), ("NFL", "NFL"),
+              ("star", "Star out (injured team)")]
+f_calbias = go.Figure()
+for i, (g_, lab) in enumerate(CAL_GROUPS):
+    d = cal[cal.group == g_].sort_values("decile")
+    vis = i == 0
+    f_calbias.add_trace(go.Scatter(x=list(d.decile) + list(d.decile[::-1]), y=list(d.hi) + list(d.lo[::-1]), fill="toself",
+                                   fillcolor="rgba(15,118,110,0.15)", line=dict(width=0), hoverinfo="skip", visible=vis, showlegend=False))
+    f_calbias.add_trace(go.Scatter(x=d.decile, y=d.bias, mode="lines+markers", line=dict(color=ACCENT2, width=2.5), marker=dict(size=7),
+                                   visible=vis, showlegend=False, customdata=np.stack([d.lo, d.hi, d.obs], axis=1),
+                                   hovertemplate=f"<b>{lab}</b>, D%{{x}}<br>%{{y:+.1f}} pts [%{{customdata[0]:+.1f}}, %{{customdata[1]:+.1f}}]"
+                                                 "<br>%{customdata[2]:,} observations<extra></extra>"))
+f_calbias.add_hline(y=0, line_dash="dash", line_color=MUTED)
+base_layout(f_calbias, height=360)
+f_calbias.update_xaxes(title="Decile of market lifetime (D1 = earliest, D10 = latest)", tickvals=list(range(1, 11)),
+                       ticktext=[f"D{k}" for k in range(1, 11)])
+f_calbias.update_yaxes(title="Overpricing (points)", zeroline=False)
+f_calbias.update_layout(margin=dict(t=60), updatemenus=[dict(
+    type="buttons", direction="right", x=0, y=1.2, xanchor="left", showactive=True, bgcolor="white", bordercolor=GRID, font=dict(size=12),
+    buttons=[dict(label=lab, method="update", args=[{"visible": [k // 2 == i for k in range(2 * len(CAL_GROUPS))]}])
+             for i, (g_, lab) in enumerate(CAL_GROUPS)])])
+
+FIGS = [("fig_NCAAM.png", "NCAAM"), ("fig_MLB.png", "MLB"), ("fig_NCAAF.png", "NCAAF"), ("fig_NBA.png", "NBA"),
+        ("fig_NHL.png", "NHL"), ("fig_NFL.png", "NFL"), ("fig_star.png", "Star out (injured team)")]
+fig_opts = "".join(f'<option value="figures/{f}">{lab}</option>' for f, lab in FIGS)
+cal_n = {g_: int(cal[cal.group == g_].n.iloc[0]) for g_, _ in CAL_GROUPS if (cal.group == g_).any()}
+f1 = refresh["fig1"]
+V = refresh["verify"]
+
+
+def vrow(label, old, new, newonly):
+    return f"<tr><td>{html.escape(label)}</td><td class='n'>{old}</td><td class='n'>{new}</td><td class='n'>{newonly}</td></tr>"
+
+
+def wp(d):
+    return f"{d['won']:.1%} vs {d['priced']:.1%} ({d['n']:,})" if d.get("n") else "no games"
+
+
+rules_new = pd.DataFrame(refresh["rules"])
+def rule(sp, thr, side):
+    r = rules_new[(rules_new.sport == sp) & (rules_new.thr == thr) & (rules_new.side == side)].iloc[0]
+    new_only = f"{r.roi_new:+.1%} ({int(r.n_new)})" if r.n_new else "no games"
+    return f"{r.roi:+.1%} ({int(r.n)})", new_only
+n_new = sum(c_["new_games"] for c_ in V["coverage"].values())
+ver_rows = [
+    vrow("Teams marked down 6+ points: won vs priced", "38.5% vs 38.8% (2,811)", wp(V["drops6"]["All"]["all"]), wp(V["drops6"]["All"]["new"])),
+    vrow("NFL star out: won vs priced", "38.3% vs 38.8% (47)", wp(V["star"]["NFL"]), f"{V['star']['NFL']['n_new']} new games"),
+    vrow("NCAAF star out: won vs priced", "41.3% vs 42.8% (269)", wp(V["star"]["NCAAF"]), f"{V['star']['NCAAF']['n_new']} new games"),
+    vrow("NCAAM star out: won vs priced", "44.9% vs 48.2% (396)", wp(V["star"]["NCAAM"]), f"{V['star']['NCAAM']['n_new']} new games"),
+    vrow("MLB, back the team after a 10+ point drop", "+22.2% (89)", *rule("MLB", 10, "back")),
+    vrow("NFL, bet against the team after a 6+ point drop", "+7.5% (74)", *rule("NFL", 6, "fade")),
+    vrow("NBA, bet against the team after a 6+ point drop", "+0.6% (572)", *rule("NBA", 6, "fade")),
+    vrow("NCAAF, bet against the team after a 10+ point drop", "-2.3% (276)", *rule("NCAAF", 10, "fade")),
+]
+t_ver = ("<table class='ver'><thead><tr><th>Finding</th><th class='n'>Nov 8 study</th><th class='n'>Dec 9 refresh</th>"
+         "<th class='n'>New games only</th></tr></thead><tbody>" + "".join(ver_rows) + "</tbody></table>")
+
 # ---------------------------------------------------------------- tables
 def table(df, cols, fmts, cls=""):
     th = "".join(f"<th>{html.escape(c)}</th>" for c in cols.values())
@@ -406,6 +468,8 @@ th {{ position:sticky; top:0; background:#f1f3f5; text-align:left; font-weight:6
 td {{ padding:7px 10px; border-bottom:1px solid #eef0f3; }}
 td.n {{ text-align:right; }}
 .tbox td, .tbox th {{ white-space:nowrap; }}
+img.fig {{ width:100%; height:auto; display:block; border-radius:6px; }}
+table.ver td:first-child {{ white-space:normal; min-width:220px; }}
 table.rules th {{ text-align:right; }} table.rules thead tr:first-child th:nth-child(-n+2) {{ text-align:left; }}
 table.rules thead tr:first-child th {{ top:0; }} table.rules thead tr:nth-child(2) th {{ top:33px; }}
 table.rules th.grp {{ text-align:center; border-bottom:2px solid var(--line); }}
@@ -427,7 +491,7 @@ footer {{ margin-top:72px; font-size:13px; color:var(--muted); border-top:1px so
 <body><div class="wrap">
 
 <header>
-  <div class="kicker">Kalshi game markets, 2025 to Nov 2026</div>
+  <div class="kicker">Kalshi game markets, 2025 to Dec 2026</div>
   <h1>Do markets overreact when a star gets hurt?</h1>
   <p class="lede"><b>The thesis:</b> when a star is ruled out, prediction markets and sportsbooks overreact, so the injured team becomes
   undervalued. If that is true, it should win more often than its post-news price implies and cover the spread more than the 52.4% needed
@@ -465,6 +529,34 @@ Right of zero would mean the market overreacted. Lines are 95% intervals.</p>
 <p>NCAAF and NCAAM stars with no box-score line in a game their team played.</p>
 <input type="search" id="q2" placeholder="Filter by team, player or sport" aria-label="Filter college table"><div class="tbox">{t_col}</div></div>
 
+<h2>Calibration across each market's lifetime</h2>
+<p class="note">We used hourly prices from {f1['n']:,} Kalshi game markets to estimate the outcome at a given price with non-parametric local
+linear regressions and 95% bootstrap confidence intervals (N = 500 resamples of whole games for each sport with a minimum volume of $500, N = 100
+for the star-out tag with a minimum of $200). Instead of Page and Clemen's buckets by time to expiration, each market's lifetime is split
+into deciles, D1 (earliest) to D10 (latest).</p>
+<div class="grid">
+  <div class="card"><h3>Two cleaning rules</h3>
+    <p><b>Start:</b> a market's lifetime begins once 100 contracts have traded, which drops stale opening quotes such as a lone
+    1-contract trade at 97 cents. This removed 41.7% of all market-hours, mostly NCAAF markets that sit untraded for a week.</p>
+    <p><b>End:</b> a Brier-based stability cutoff. Walking backward through the price history, the market ends at the last hour its price
+    was more than 10 cents from the final result, so a decided game that keeps trading does not inflate the late deciles. This removed 3.6%.</p>
+    <p>Sport curves count both teams' contracts, so they are symmetric around 50 cents: favorites overpriced by 3 points means
+    underdogs underpriced by 3.</p></div>
+  <div class="card"><h3>Market volume</h3><p>Median ${f1['median']:,.0f} per game; dashed lines mark the 25th, 50th, 75th and 90th percentiles.</p>
+    <img class="fig" src="figures/fig1_volume.png" alt="Histogram of market volume by sport, log scale"></div>
+</div>
+<div class="card" style="margin-top:16px"><h3>How much favorites are overpriced, by decile</h3>
+<p>Average gap between price and win rate for contracts priced above 70 cents, with its 95% interval. For the star-out tag: the injured
+team's contract at every price. Above zero means overpriced.</p>{html_fig(f_calbias, "calbias")}</div>
+<div class="verdict"><b>What the curves show.</b> NCAAM is the only league with a persistent bias: favorites are overpriced by 2 to 3 points
+from D1 through D9, and the gap closes in D10. MLB shows the textbook favorite-longshot bias early, which flips in D9. NFL, NCAAF and NBA
+stay within their bands, and NHL rarely prices a team above 70 cents. In star-out games the injured team starts about 5 points
+overpriced and drifts toward fair value: the market moves too little at first, not too much.</div>
+<div class="card" style="margin-top:16px"><div class="filters"><h3 style="margin:0">Calibration curves</h3>
+<label>Show <select id="figsel">{fig_opts}</select></label></div>
+<p>Estimated E[y | p] against price p in each decile of market lifetime, D1 (dark green) to D10 (red), with 95% bootstrap bands.</p>
+<img class="fig" id="figimg" src="figures/fig_NCAAM.png" alt="Calibration curves by decile of market lifetime"></div>
+
 <h2>All pre-game price moves, for any reason</h2>
 <p class="note">A broader check that does not depend on injury data: every game where a team's price fell before the start, whatever the
 cause (injuries, lineups, rest, goalie or pitcher news, or traders correcting an early price), at the same three drop levels as the
@@ -498,6 +590,12 @@ date order ({best_label}). Profits and losses compound. Same prices, spread and 
 </div>
 <div class="card"><h3>Bankroll over time</h3><p>The dotted line marks where the last 40% of games (the holdout) begins.</p>{html_fig(f_port, "port")}</div>
 
+<h2>Verification with new data</h2>
+<p class="note">The November 8 findings hold. The December 9 pull adds {n_new:,} games played from November 9 to December 9, which no earlier
+rule was fitted on, so they act as a true holdout. No MLB games have been played since October 28, so the MLB rule cannot be retested until April.</p>
+<div class="card"><div class="tbox">{t_ver}</div><p style="margin-top:10px">ROI is per dollar staked, buying at the start price plus
+1 cent with Kalshi's taker fee. Numbers in parentheses are games or bets.</p></div>
+
 <h2>College price moves in detail</h2>
 <p class="note">NCAAF: {int(ncaaf.n):,} teams that fell 6+ won {ncaaf.win:.1%} vs {ncaaf.p_start:.1%} priced.
 NCAAM: {int(ncaam.n):,} teams won {ncaam.win:.1%} vs {ncaam.p_start:.1%}. College prices hold up as well as the pros.</p>
@@ -523,10 +621,14 @@ the first hour that reaches 100 contracts is used (at least 12 hours before star
 prices in thin markets, such as a lone 1-contract trade at 97%.</dd>
 <dt>Price</dt><dd>Midpoint of best bid and ask at the end of each hour (last trade if the spread is wider than 10 cents). Start time is Kalshi's
 occurrence time minus 3 hours, confirmed by the price jump at the start of play.</dd>
+<dt>Market lifetime</dt><dd>From the first hour after 100 contracts have traded to the last hour the price was more than 10 cents from
+the final result (a Brier-based stability cutoff), split into ten equal deciles.</dd>
+<dt>Calibration curve</dt><dd>Local linear regression of the outcome on price (Gaussian kernel, bandwidth 0.04, 1-cent bins), with 95%
+intervals from resampling whole games.</dd>
 <dt>Edge</dt><dd>Actual win rate minus average price at start. Intervals use the variance implied by the prices.</dd>
 <dt>Coverage</dt><dd>Kalshi single-game markets begin with each league's 2025 season, so 2023 and 2024 are not included. Preseason games and prices under 2
 or over 98 cents are excluded.</dd>
-<dt>Data</dt><dd>Kalshi public API (<code>trade-api/v2</code> markets, historical markets, hourly candlesticks), pulled Nov 8 2026. NFL injuries and
+<dt>Data</dt><dd>Kalshi public API (<code>trade-api/v2</code> markets, historical markets, hourly candlesticks), pulled Dec 9 2026. NFL injuries and
 sportsbook lines from nflverse. College box scores from ESPN via the sportsdataverse project.</dd>
 </dl></div>
 
@@ -536,6 +638,8 @@ sportsbook lines from nflverse. College box scores from ESPN via the sportsdatav
 const fit = () => document.querySelectorAll('.plotly-graph-div').forEach(d => window.Plotly && Plotly.Plots.resize(d));
 window.addEventListener('load', fit);
 window.addEventListener('resize', fit);
+const fsel = document.getElementById('figsel'), fimg = document.getElementById('figimg');
+fsel && fsel.addEventListener('change', () => {{ fimg.src = fsel.value; }});
 const fS = document.getElementById('f-sport'), fD = document.getElementById('f-drop'), fP = document.getElementById('f-pos');
 const applyRules = () => document.querySelectorAll('table.rules tbody tr').forEach(tr => {{
   tr.hidden = (fS.value && tr.dataset.sport !== fS.value) || (fD.value && tr.dataset.drop !== fD.value) || (fP.checked && tr.dataset.pos !== '1');
@@ -551,4 +655,6 @@ q2 && q2.addEventListener('input', () => {{
 
 OUT.mkdir(exist_ok=True)
 (OUT / "index.html").write_text(page, encoding="utf-8")
+if FIG_DIR.exists():
+    shutil.copytree(FIG_DIR, OUT / "figures", dirs_exist_ok=True)
 print(f"wrote {OUT / 'index.html'} ({len(page) / 1e3:.0f} KB)")

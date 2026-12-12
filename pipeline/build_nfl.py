@@ -10,10 +10,10 @@ Line    : nflverse closing spread and moneyline (the line after the news is know
 import pandas as pd, numpy as np
 
 RAW = "raw/"
-YEARS = [2023, 2024, 2025, 2026]
+YEARS = [2025, 2026]
 
 games = pd.read_csv(RAW + "games.csv")
-games = games[(games.season >= 2023) & games.result.notna() & games.spread_line.notna()].copy()
+games = games[(games.season >= 2025) & games.result.notna() & games.spread_line.notna()].copy()
 
 stats = pd.concat([pd.read_csv(RAW + f"sp_{y}.csv", low_memory=False) for y in YEARS])
 stats["scrim"] = stats[["rushing_yards", "receiving_yards"]].fillna(0).sum(axis=1)
