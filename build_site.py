@@ -309,6 +309,11 @@ star_tot = dict(n=len(_sx), win=_sx.won.mean(), p_start=_sx.price_start.mean(),
                 fade_roi=fade_roi(_sx), back_roi=None)
 _a = (_sx.price_start + 0.01).clip(upper=0.99); _f = 0.07 * _a * (1 - _a)
 star_tot["back_roi"] = ((_sx.won - _a - _f).sum() / (_a + _f).sum())
+_gd = pd.to_datetime(games.game_date_et)
+games_tot = dict(n=len(games), n_ref=len(ev), first=_gd.min(), last=_gd.max(),
+                 by_sport=games.groupby("sport").size().sort_values(ascending=False))
+games_tiles = "".join(f'<div class="tile"><div class="v">{n:,}</div><div class="l">{s} games</div></div>'
+                      for s, n in games_tot["by_sport"].items())
 f_star = dot_ci(star, "edge", "lo", "hi", 0, lambda v: f"{v:+.1f}", "Win rate minus price at start (points)",
                 label=lambda r: f"{r.sport} ({r.n:,})")
 
@@ -507,6 +512,15 @@ footer {{ margin-top:72px; font-size:13px; color:var(--muted); border-top:1px so
 </div>
 
 <h2>What the data says</h2>
+<h3 style="margin:8px 0 4px">Games analyzed</h3>
+<p class="note">{games_tot['n']:,} settled Kalshi game markets played from {games_tot['first']:%b %-d, %Y} to {games_tot['last']:%b %-d, %Y}.
+{games_tot['n_ref']:,} of them had enough trading before the game (100+ contracts at the reference time) to measure a pre-game price move,
+and {star_tot['n']:,} had a statistically defined star ruled out.</p>
+<div class="tiles">
+  <div class="tile"><div class="v">{games_tot['n']:,}</div><div class="l">Total games analyzed</div></div>
+  {games_tiles}
+</div>
+<h3 style="margin:16px 0 4px">Games with a star out</h3>
 <p class="note">In {star_tot['n']:,} games where a statistically defined star did not play, the injured team's price fell only
 {abs(star_tot['move']):.1f} points on average, and those teams won {star_tot['win']:.1%} of the time against {star_tot['p_start']:.1%}
 implied by their final price. The market did not overreact.</p>
