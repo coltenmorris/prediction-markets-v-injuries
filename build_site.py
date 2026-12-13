@@ -557,15 +557,6 @@ overpriced and drifts toward fair value: the market moves too little at first, n
 <p>Estimated E[y | p] against price p in each decile of market lifetime, D1 (dark green) to D10 (red), with 95% bootstrap bands.</p>
 <img class="fig" id="figimg" src="figures/fig_NCAAM.png" alt="Calibration curves by decile of market lifetime"></div>
 
-<h2>All pre-game price moves, for any reason</h2>
-<p class="note">A broader check that does not depend on injury data: every game where a team's price fell before the start, whatever the
-cause (injuries, lineups, rest, goalie or pitcher news, or traders correcting an early price), at the same three drop levels as the
-backtest.</p>
-<div class="grid">
-  <div class="card"><h3>Teams that fell 6, 10 or 15+ points</h3><p>Price before = 6 days out for NFL and NCAAF, 72 hours out elsewhere.</p>{html_fig(f_edge, "edge")}</div>
-  <div class="card"><h3>Drops in the final 24 hours only</h3><p>When injury and lineup news usually lands. Levels with fewer than 10 games are left off.</p>{html_fig(f_late, "late")}</div>
-</div>
-
 <h2>Backtest</h2>
 <p class="note">Each bar is one rule: when a team's Kalshi price falls by the drop level, buy one side in the last hour before the start,
 paying 1 cent over the midpoint plus Kalshi's taker fee (0.07 × P × (1 minus P)). Use the buttons to switch between betting against the
@@ -578,31 +569,6 @@ Flipping the direction does not make the other rules profitable: every bet pays 
 {int((bt.roi <= 0).sum())} of {len(bt)} rules. The best rule was picked after seeing all {len(bt)} results, so expect less going forward.
 This is research, not financial advice.</div>
 <div class="card"><h3>Every rule tested, both directions</h3><p>Each row is one sport and drop level. ROI is per dollar staked after the spread and fees. ★ marks the best rule with at least {MIN_BETS} bets.</p>{t_bt}</div>
-
-<h2>Sample portfolio: $100 on the best rule</h2>
-<p class="note">Start with $100 on {pd_best.game_date_et.min():%b %d, %Y} and bet {STAKE:.0%} of the current bankroll on every qualifying game in
-date order ({best_label}). Profits and losses compound. Same prices, spread and fees as the backtest.</p>
-<div class="tiles">
-  <div class="tile"><div class="v">${port['final']:,.2f}</div><div class="l">Ending bankroll from $100</div></div>
-  <div class="tile"><div class="v" style="color:var({'--good' if port['final'] >= START else '--bad'})">{port['final'] / START - 1:+.1%}</div><div class="l">Total return</div></div>
-  <div class="tile"><div class="v">{port['bets']:,}</div><div class="l">Bets ({port['wins']:,} won)</div></div>
-  <div class="tile"><div class="v" style="color:var(--bad)">{port['max_dd']:.1%}</div><div class="l">Worst drop from a peak</div></div>
-</div>
-<div class="card"><h3>Bankroll over time</h3><p>The dotted line marks where the last 40% of games (the holdout) begins.</p>{html_fig(f_port, "port")}</div>
-
-<h2>Verification with new data</h2>
-<p class="note">The November 8 findings hold. The December 9 pull adds {n_new:,} games played from November 9 to December 9, which no earlier
-rule was fitted on, so they act as a true holdout. No MLB games have been played since October 28, so the MLB rule cannot be retested until April.</p>
-<div class="card"><div class="tbox">{t_ver}</div><p style="margin-top:10px">ROI is per dollar staked, buying at the start price plus
-1 cent with Kalshi's taker fee. Numbers in parentheses are games or bets.</p></div>
-
-<h2>College price moves in detail</h2>
-<p class="note">NCAAF: {int(ncaaf.n):,} teams that fell 6+ won {ncaaf.win:.1%} vs {ncaaf.p_start:.1%} priced.
-NCAAM: {int(ncaam.n):,} teams won {ncaam.win:.1%} vs {ncaam.p_start:.1%}. College prices hold up as well as the pros.</p>
-<div class="grid">
-  <div class="card"><h3>Edge by size of drop</h3><p>Bars show 95% intervals.</p>{html_fig(f_band, "band")}</div>
-  <div class="card"><h3>Are college closing prices calibrated?</h3><p>Points on the dashed line mean prices matched results.</p>{html_fig(f_cal, "cal")}</div>
-</div>
 
 <h2>Definitions and method</h2>
 <div class="card"><dl>
